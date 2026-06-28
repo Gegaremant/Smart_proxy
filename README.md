@@ -307,6 +307,15 @@ Connect and enjoy your smart-routed traffic!
 
 ---
 
+## 🛜 Router Configuration
+
+If you want to connect your entire home or office network to the Smart-Proxy gateway, you can configure your router directly. Since standard router firmware usually doesn't support VLESS, we have prepared specific step-by-step guides for popular advanced routers:
+
+- [**MikroTik (RouterOS v7)**](microtic.config.md): How to use the built-in Container (Docker) feature to run a transparent Xray client inside your MikroTik.
+- [**OpenWrt**](openwrt.config.md): How to install and configure `luci-app-passwall` or `OpenClash` for powerful, network-wide split tunneling.
+
+---
+
 ## 🚀 Bonus: Client-Side Routing (Split Tunneling)
 By default, the setup above uses **Server-Side Routing**. This means all your traffic goes to your proxy server first, and the server decides which VPN node to send it to.
 
