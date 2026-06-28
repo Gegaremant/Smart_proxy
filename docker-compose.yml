@@ -1,0 +1,81 @@
+services:
+  # Nginx Proxy Manager
+  npm:
+    image: 'jc21/nginx-proxy-manager:latest'
+    container_name: npm
+    restart: always
+    ports:
+      - '80:80'
+      - '443:443'
+      - '81:81'
+    volumes:
+      - ./npm/data:/data
+      - ./npm/letsencrypt:/etc/letsencrypt
+    networks:
+      - awg-net
+
+  # 3X-UI Panel
+  3x-ui:
+    image: ghcr.io/mhsanaei/3x-ui:v3.4.1
+    container_name: 3x-ui
+    volumes:
+      - ./3x-ui/xray:/etc/xray
+      - ./3x-ui/db:/etc/x-ui
+    ports:
+      - "22053:22053"   # Web UI (Optional, can be proxied via NPM)
+      - "59305:59305"   # VLESS Inbound Port (Fallback for direct IP connection)
+    restart: always
+    networks:
+      - awg-net
+    depends_on:
+      - awg-node-1
+
+  # VPN Node 1
+  awg-node-1:
+    build: .
+    container_name: awg-node-1
+    privileged: true
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - ./awg-node-1/wg0.conf:/config/wg0.conf:ro
+      - ./custom-services.d:/custom-services.d:ro
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/Moscow
+      - WG_QUICK_USERSPACE_IMPLEMENTATION=amneziawg-go
+      - WITH_WG=true
+    restart: always
+    networks:
+      - awg-net
+
+  # VPN Node 2
+  awg-node-2:
+    build: .
+    container_name: awg-node-2
+    privileged: true
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - ./awg-node-2/wg0.conf:/config/wg0.conf:ro
+      - ./custom-services.d:/custom-services.d:ro
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/Moscow
+      - WG_QUICK_USERSPACE_IMPLEMENTATION=amneziawg-go
+      - WITH_WG=true
+    restart: always
+    networks:
+      - awg-net
+
+networks:
+  awg-net:
+    driver: bridge
