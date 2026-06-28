@@ -3,7 +3,7 @@
 [🇷🇺 Русский](README.ru.md) | [🇺🇸 English](README.md)
 
 > [!NOTE]  
-> **Disclaimer:** This project is created for educational and research purposes only. The author does not endorse, encourage, or intend for this software to be used for any illegal activities, circumvention of regional laws, or terms of service violations.
+> **Disclaimer:** This project was created for the needs of geographically distributed office networks that require smart domain-level routing for user convenience. All materials were created in free time purely for research purposes. The author is not responsible for the application or use of the provided materials.
 
 A complete, turnkey solution for deploying a self-hosted VLESS proxy server with intelligent domain-based traffic routing. This gateway seamlessly combines **AmneziaWG** (obfuscated WireGuard), **3X-UI** (Xray management panel), and **Nginx Proxy Manager (NPM)** to route specific traffic (e.g., blocked websites, regional services) through different VPN endpoints, while keeping domestic traffic direct.
 
