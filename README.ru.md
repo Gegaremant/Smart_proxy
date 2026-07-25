@@ -1,91 +1,81 @@
-# Smart VLESS Proxy Gateway
+# Enterprise Smart Proxy Gateway
 
 [🇷🇺 Русский](README.ru.md) | [🇺🇸 English](README.md)
 
 > [!NOTE]  
-> **Отказ от ответственности:** Проект создан для нужд территориально распределенных офисных сетей, которым требуется умная маршрутизация на уровне доменов для удобства пользователей. Все материалы созданы в свободное время исключительно в исследовательских целях. Автор не несет ответственности за применение выложенных материалов.
+> **Экспериментальный проект:** Данная архитектура создана в качестве эксперимента по объединению территориально распределенных офисов предприятия в единую защищенную сеть. Система обеспечивает интеллектуальную маршрутизацию корпоративного трафика, предоставляя гибкий доступ к различным внутренним системам, расположенным в разных филиалах, на основе доменных имен.
 
-Полностью готовое решение для развертывания собственного VLESS прокси-сервера с умной маршрутизацией трафика на основе доменов. Этот шлюз объединяет **AmneziaWG** (WireGuard с обфускацией), панель **3X-UI** (для управления Xray) и **Nginx Proxy Manager (NPM)**. Такая архитектура позволяет пускать заблокированные ресурсы (Instagram, ChatGPT и т.д.) через разные VPN-серверы, а локальный трафик пускать напрямую или через другие узлы.
+Полностью готовое решение для развертывания собственного корпоративного VLESS шлюза с умной маршрутизацией трафика на основе доменов. Этот шлюз объединяет **AmneziaWG** (надежный WireGuard туннель), панель **3X-UI** (для управления ядром Xray) и **Nginx Proxy Manager (NPM)**. Такая архитектура позволяет бесшовно перенаправлять запросы к внутренним корпоративным ресурсам через соответствующие офисные узлы.
 
 ---
 
 ## 🏗 Архитектура
-1. **Nginx Proxy Manager (NPM):** Принимает входящий веб-трафик на портах 80 и 443, автоматически управляет бесплатными SSL-сертификатами Let's Encrypt и безопасно проксирует WebSocket-соединения в ядро 3x-ui.
-2. **Панель 3X-UI:** Централизованный интерфейс для управления ядром Xray. Создает точки входа (Inbound) для подключения клиентов (VLESS) и интеллектуально распределяет трафик по SOCKS5-узлам на основе ваших правил.
-3. **Узлы AmneziaWG + Dante SOCKS5:** Docker-контейнеры подключаются к разным VPN-провайдерам с помощью `amneziawg-go`. Внутри каждого контейнера поднят локальный SOCKS5-прокси (Dante) на порту `1080`.
-4. **Умная маршрутизация:** Xray "нюхает" домен назначения и отправляет трафик по правилам:
-   - `*.ru` домены ➔ Узел VPN 1
-   - `chatgpt.com`, `instagram.com` ➔ Узел VPN 2
-   - `example.com` ➔ Узел VPN 3
+1. **Nginx Proxy Manager (NPM):** Принимает входящий трафик на портах 80 и 443, автоматически управляет SSL-сертификатами и безопасно проксирует WebSocket-соединения в ядро маршрутизации.
+2. **Панель 3X-UI:** Централизованный интерфейс для управления ядром Xray. Создает точки входа (Inbound) для подключения клиентов (сотрудников) и интеллектуально распределяет трафик по узлам филиалов.
+3. **Узлы AmneziaWG + Microsocks:** Docker-контейнеры подключаются к удаленным сетям филиалов. Внутри каждого контейнера поднят локальный легковесный SOCKS5-прокси (Microsocks) на порту `1080`.
+4. **Умная маршрутизация:** Xray анализирует домен назначения и отправляет трафик по заданным правилам (например, трафик для CRM системы идет через Узел 1, а для ERP - через Узел 2).
 
 ---
 
 ## 🛠 Требования
-- **Сервер:** Чистый Linux-сервер (Ubuntu 20.04+ или Debian 11+).
-- **Домен:** Минимум одно доменное имя, А-запись которого направлена на IP вашего сервера (например, `vpn.yourdomain.com`).
-- **VPN-конфиги:** Рабочие файлы конфигурации AmneziaWG/WireGuard (`wg0.conf`) от ваших провайдеров.
+- **Сервер:** Linux-сервер (Ubuntu 20.04+ или Debian 11+).
+- **Домен:** Минимум одно доменное имя (например, `gateway.yourcompany.com`).
+- **Конфигурации:** Рабочие файлы конфигурации AmneziaWG/WireGuard (`wg0.conf`) для связи с филиалами.
 
 ---
 
 ## 🚀 Пошаговое развертывание (с нуля)
 
-### Шаг 1: Установка Docker и Docker Compose
-Подключитесь к вашему голому Linux-серверу по SSH и установите Docker:
+### Шаг 1: Установка Docker и подготовка сервера
+Подключитесь к вашему Linux-серверу по SSH и установите Docker:
 
 ```bash
-# Обновляем пакеты и ставим базовые утилиты
+# Обновляем пакеты
 sudo apt update && sudo apt upgrade -y
 sudo apt install curl git nano -y
 
 # Устанавливаем Docker
 curl -fsSL https://get.docker.com -o get-docker.sh
 sudo sh get-docker.sh
-
-# Включаем автозапуск Docker
-sudo systemctl enable docker
-sudo systemctl start docker
+sudo systemctl enable docker && sudo systemctl start docker
 ```
 
-### Шаг 2: Подготовка структуры папок
-Создайте корневую директорию проекта и нужные папки:
+> [!IMPORTANT]
+> **Создание файла подкачки (Swap):** Если ваш сервер имеет менее 2 ГБ оперативной памяти, компиляция ядра AmneziaWG может вызвать нехватку памяти (OOM) и переход сервера в Emergency Mode. Обязательно создайте Swap:
+> ```bash
+> fallocate -l 2G /swapfile
+> chmod 600 /swapfile
+> mkswap /swapfile
+> swapon /swapfile
+> echo '/swapfile none swap sw 0 0' | tee -a /etc/fstab
+> ```
 
+### Шаг 2: Подготовка структуры папок
 ```bash
 mkdir -p /opt/awg-gate
 cd /opt/awg-gate
-
-# Папки для базы данных 3x-ui и данных NPM
-mkdir -p 3x-ui/db 3x-ui/xray
-mkdir -p npm/data npm/letsencrypt
-mkdir -p custom-services.d
-
-# Папки для ваших VPN-точек (например, Узел 1 и Узел 2)
+mkdir -p 3x-ui/db 3x-ui/xray npm/data npm/letsencrypt custom-services.d
 mkdir -p awg-node-1 awg-node-2
 ```
 
-### Шаг 3: Добавление конфигураций AmneziaWG
-Положите ваши конфигурационные файлы `wg0.conf` в соответствующие папки (`/opt/awg-gate/awg-node-1/wg0.conf` и т.д.).
+### Шаг 3: Добавление конфигураций маршрутов
+Положите конфигурационные файлы туннелей `wg0.conf` в папки узлов (`/opt/awg-gate/awg-node-1/wg0.conf` и т.д.). Убедитесь, что в них нет пустых параметров обфускации (например, пустых `I2 = `).
 
-> [!WARNING]
-> **Критический фикс AmneziaWG:** Убедитесь, что в ваших `wg0.conf` нет пустых параметров обфускации (`I2 = `, `I3 = ` и т.д.). Пустые значения гарантированно приводят к падению `amneziawg-go`. Обязательно удалите эти строки, если после знака равно ничего нет.
-
-### Шаг 4: Скрипт запуска Dante-прокси
-Создайте скрипт `run`, который запустит Dante внутри VPN-контейнеров через менеджер `s6-overlay`.
-
+### Шаг 4: Скрипт запуска Microsocks
+Создайте скрипт `run` для легковесного прокси-сервера (заменил Dante для снижения нагрузки на CPU).
 ```bash
 cat << 'EOF' > /opt/awg-gate/custom-services.d/run
 #!/bin/sh
-echo "=== Запуск прокси-сервера Dante ==="
-exec sockd -f /etc/sockd.conf
+echo "=== Запуск прокси-сервера Microsocks ==="
+exec microsocks -p 1080
 EOF
-
 chmod +x /opt/awg-gate/custom-services.d/run
 ```
 
 ### Шаг 5: Dockerfile
-Создайте `Dockerfile` в корне проекта (`/opt/awg-gate/`), чтобы собрать кастомный образ `linuxserver/wireguard` с поддержкой AmneziaWG и Dante:
-
+Создайте `Dockerfile` в `/opt/awg-gate/`:
 ```dockerfile
-FROM golang:1.24-alpine AS builder
+FROM golang:alpine AS builder
 RUN apk add --no-cache git make build-base bash
 RUN git clone https://github.com/amnezia-vpn/amneziawg-go.git /build-go
 WORKDIR /build-go
@@ -95,7 +85,7 @@ WORKDIR /build-tools/src
 RUN make && make install
 
 FROM linuxserver/wireguard:latest
-RUN apk add --no-cache dante-server
+RUN apk add --no-cache microsocks
 COPY --from=builder /amneziawg-go /usr/bin/amneziawg-go
 COPY --from=builder /usr/bin/wg /usr/bin/awg
 COPY --from=builder /usr/bin/wg-quick /usr/bin/awg-quick
@@ -103,22 +93,12 @@ RUN chmod +x /usr/bin/amneziawg-go /usr/bin/awg /usr/bin/awg-quick && \
     ln -sf /usr/bin/awg-quick /usr/bin/wg-quick && \
     ln -sf /usr/bin/awg /usr/bin/wg && \
     ln -sf /usr/bin/amneziawg-go /usr/bin/wireguard-go
-
-RUN echo 'logoutput: stderr' > /etc/sockd.conf && \
-    echo 'internal: 0.0.0.0 port = 1080' >> /etc/sockd.conf && \
-    echo 'external: wg0' >> /etc/sockd.conf && \
-    echo 'socksmethod: none' >> /etc/sockd.conf && \
-    echo 'clientmethod: none' >> /etc/sockd.conf && \
-    echo 'client pass { from: 0.0.0.0/0 to: 0.0.0.0/0 log: connect disconnect }' >> /etc/sockd.conf && \
-    echo 'socks pass { from: 0.0.0.0/0 to: 0.0.0.0/0 log: connect disconnect }' >> /etc/sockd.conf
 ```
 
 ### Шаг 6: Манифест Docker Compose
-Создайте `docker-compose.yml` в `/opt/awg-gate/`. В этом манифесте объединяются VPN-контейнеры, 3x-ui и Nginx Proxy Manager.
-
+Создайте `docker-compose.yml`:
 ```yaml
 services:
-  # Nginx Proxy Manager
   npm:
     image: 'jc21/nginx-proxy-manager:latest'
     container_name: npm
@@ -133,23 +113,21 @@ services:
     networks:
       - awg-net
 
-  # Панель 3X-UI
   3x-ui:
-    image: ghcr.io/mhsanaei/3x-ui:v3.4.1
+    image: ghcr.io/mhsanaei/3x-ui:latest
     container_name: 3x-ui
     volumes:
       - ./3x-ui/xray:/etc/xray
       - ./3x-ui/db:/etc/x-ui
     ports:
-      - "22053:22053"   # Админка панели (можно закрыть и проксировать через NPM)
-      - "59305:59305"   # Прямой порт VLESS (как резерв)
+      - "22053:22053"
+      - "59305:59305"
     restart: always
     networks:
       - awg-net
     depends_on:
       - awg-node-1
 
-  # VPN-узел 1
   awg-node-1:
     build: .
     container_name: awg-node-1
@@ -162,29 +140,9 @@ services:
     volumes:
       - ./awg-node-1/wg0.conf:/config/wg0.conf:ro
       - ./custom-services.d:/custom-services.d:ro
-    environment:
-      - PUID=1000
-      - PGID=1000
-      - TZ=Europe/Moscow
-      - WG_QUICK_USERSPACE_IMPLEMENTATION=amneziawg-go
-      - WITH_WG=true
-    restart: always
-    networks:
-      - awg-net
-
-  # VPN-узел 2
-  awg-node-2:
-    build: .
-    container_name: awg-node-2
-    privileged: true
-    cap_add:
-      - NET_ADMIN
-      - SYS_MODULE
-    devices:
-      - /dev/net/tun:/dev/net/tun
-    volumes:
-      - ./awg-node-2/wg0.conf:/config/wg0.conf:ro
-      - ./custom-services.d:/custom-services.d:ro
+    tmpfs:
+      - /run
+      - /tmp
     environment:
       - PUID=1000
       - PGID=1000
@@ -199,8 +157,9 @@ networks:
   awg-net:
     driver: bridge
 ```
+*(Важно: наличие `tmpfs` предотвращает падения `s6-overlay` из-за блокировки файловой системы в Read-Only)*
 
-### Шаг 7: Запуск шлюза
+### Шаг 7: Запуск инфраструктуры
 ```bash
 cd /opt/awg-gate
 docker compose up -d --build
@@ -209,57 +168,23 @@ docker compose up -d --build
 ---
 
 ## ⚙️ Шаг 8: Настройка Nginx Proxy Manager (NPM)
-NPM берет на себя роль терминации SSL (получает сертификат). Это позволяет клиентам оборачивать VLESS в WSS (WebSocket Secure) на стандартном порту 443 без ручной возни с сертификатами в 3x-ui.
-
-1. Откройте панель NPM в браузере: `http://<IP_СЕРВЕРА>:81`
-2. Авторизуйтесь (данные по умолчанию):
-   - **Email:** `admin@example.com`
-   - **Пароль:** `changeme`
-   - *(Обязательно смените их при первом входе!)*
-3. **Создайте прокси-маршрут (Proxy Host) для VPN-трафика:**
-   - Перейдите в **Hosts** -> **Proxy Hosts** -> **Add Proxy Host**.
-   - **Domain Names:** `vpn.yourdomain.com` (убедитесь, что домен привязан к IP сервера).
-   - **Scheme:** `http`
-   - **Forward Hostname / IP:** `3x-ui` (Используем внутреннее DNS-имя Docker-контейнера).
-   - **Forward Port:** `59305`
-   - **Cache Assets:** Off
-   - **Block Common Exploits:** On
-   - **Websockets Support:** **ON** *(КРИТИЧЕСКИ ВАЖНО: без этой галочки WebSocket не пробросится!)*
-4. **Выпуск SSL-сертификата:**
-   - Перейдите на вкладку **SSL**.
-   - SSL Certificate: выберите **Request a new SSL Certificate**.
-   - Поставьте галочки **Force SSL**, **HTTP/2 Support**, **HSTS Enabled** и согласитесь с правилами Let's Encrypt.
-   - Нажмите **Save**. NPM выпустит сертификат.
+1. Откройте панель: `http://<IP_СЕРВЕРА>:81` (логин: `admin@example.com`, пароль: `changeme`).
+2. Создайте **Proxy Host**: `gateway.yourcompany.com`, укажите схему `http`, хост `3x-ui`, порт `59305`. Включите **Websockets Support**.
+3. Выпустите сертификат на вкладке SSL.
 
 ---
 
-## 🎛 Шаг 9: Настройка панели 3X-UI
-1. Откройте 3X-UI по адресу `http://<IP_СЕРВЕРА>:22053` (логин: `admin`, пароль: `admin`).
-2. **Создание точки входа (Inbound):**
-   - Перейдите в **Входящие (Inbounds)** -> **Добавить входящее (Add Inbound)**.
-   - **Protocol:** `vless`
-   - **Port:** `59305`
-   - **Network:** `ws` (WebSocket)
-   - **Path:** `/smart-vless/` (например)
-   - **TLS:** `none` *(ОБЯЗАТЕЛЬНО `none`. Сертификатами занимается Nginx на 443 порту, поэтому 3X-UI должен слушать обычный HTTP WebSocket).*
-   - Нажмите *Сохранить* и добавьте клиента.
-3. **Настройка Xray (Умная маршрутизация):**
-   - В левом меню перейдите в **Настройки панели** -> **Конфигурации Xray** -> вкладка **Расширенный шаблон**.
-   - Вставьте JSON-конфигурацию ниже. Замените адреса контейнеров (`awg-node-1`) и правила маршрутизации под ваши нужды.
-
-Пример JSON-конфигурации для Расширенного шаблона:
+## 🎛 Шаг 9: Настройка маршрутизатора (3X-UI)
+1. Откройте панель по `http://<IP_СЕРВЕРА>:22053`.
+2. Создайте Inbound (VLESS, Port `59305`, Network `ws`, Path `/enterprise-route/`, TLS `none`).
+3. В **Настройках панели** -> **Конфигурации Xray** (Расширенный шаблон) настройте маршрутизацию:
 ```json
 {
   "outbounds": [
     {
-      "tag": "outbound-node-1",
+      "tag": "office-node-1",
       "protocol": "socks",
       "settings": { "servers": [{ "address": "awg-node-1", "port": 1080 }] }
-    },
-    {
-      "tag": "outbound-node-2",
-      "protocol": "socks",
-      "settings": { "servers": [{ "address": "awg-node-2", "port": 1080 }] }
     }
   ],
   "routing": {
@@ -267,69 +192,17 @@ NPM берет на себя роль терминации SSL (получает
     "rules": [
       {
         "type": "field",
-        "domain": ["instagram.com", "chatgpt.com", "openai.com"],
-        "outboundTag": "outbound-node-2"
-      },
-      {
-        "type": "field",
-        "domain": [".ru"],
-        "outboundTag": "outbound-node-1"
+        "domain": ["crm.yourcompany.local"],
+        "outboundTag": "office-node-1"
       }
     ]
   }
 }
 ```
-*Нажмите **Сохранить** и **Перезапустите панель**, чтобы новые маршруты активировались.*
 
 ---
 
-## 📱 Шаг 10: Настройка клиента
-Для подключения к нашему умному VLESS-шлюзу скачайте клиент:
-- **Windows:** [v2rayN](https://github.com/2dust/v2rayN) или [Nekoray](https://github.com/MatsuriDayo/nekoray)
-- **Android:** [v2rayNG](https://github.com/2dust/v2rayNG)
-- **iOS:** FoXray или Vultr
-- **macOS:** V2RayXS или Nekoray
-
-### Параметры ручной настройки (на примере v2rayN):
-Создайте новый профиль VLESS и заполните поля следующим образом:
-- **Alias (Remarks):** `Smart-Gateway`
-- **Address:** `vpn.yourdomain.com` *(Домен, который вы указали в Nginx Proxy Manager)*
-- **Port:** `443` *(Так как мы подключаемся через Nginx по HTTPS)*
-- **UUID(id):** *(Скопируйте UUID клиента из вкладки Входящие панели 3X-UI)*
-- **Encryption:** `none`
-- **Transport protocol (network):** `ws`
-- **Path:** `/smart-vless/` *(Точно такой же путь, как в Inbounds панели)*
-- **Host / SNI:** `vpn.yourdomain.com`
-- **TLS:** `tls` *(Включаем на клиенте, чтобы трафик до Nginx шел зашифрованным)*
-- **ALPN:** оставить пустым или вписать `h2,http/1.1`
-
-Сохраните настройки, выберите профиль и активируйте подключение. Ваш умный роутинг трафика готов к работе!
-
----
-
-## 🛜 Настройка роутеров (Домашняя сеть)
-
-Если вы хотите завернуть в умный прокси сразу весь свой дом или офис, вам нужно настроить подключение прямо на вашем маршрутизаторе. Так как стандартные прошивки обычно не умеют работать с протоколом VLESS "из коробки", мы подготовили отдельные пошаговые инструкции для продвинутых роутеров:
-
-- [**MikroTik (RouterOS v7)**](microtic.config.md): Настройка прозрачного Xray-клиента внутри самого роутера с использованием встроенной функции Container (Docker).
-- [**OpenWrt**](openwrt.config.md): Настройка роутера с прошивкой OpenWrt через плагины `luci-app-passwall` или `OpenClash`.
-
----
-
-## 🚀 Бонус: Клиентская маршрутизация (Split Tunneling)
-По умолчанию в нашей архитектуре настроена **серверная маршрутизация**. Это значит, что весь ваш трафик всё равно сначала летит на ваш сервер, а уже там 3x-ui решает, в какой VPN-контейнер его отправить.
-
-Если вы хотите сэкономить трафик сервера и снизить задержку для локальных (российских) сайтов, чтобы они вообще **не уходили в прокси**, маршрутизацию нужно настраивать на стороне клиента.
-
-### Можно ли зашить это прямо в ссылку VLESS?
-**Нет.** Стандартная ссылка `vless://...` содержит только ключи и адрес сервера. Она не умеет передавать правила маршрутизации.
-
-### Как настроить обход прокси:
-**1. Вручную в самом клиенте (Hiddify, v2rayN и т.д.):**
-Большинство клиентов умеют делать это "из коробки".
-- **В Hiddify:** Перейдите в *Настройки* -> *Маршрутизация* -> *Пользовательские правила*. В разделе **Напрямую (Direct)** добавьте: `geosite:ru`, `geoip:ru`, `.ru`.
-- **В v2rayN / Nekoray:** Откройте настройки маршрутизации и пропишите аналогичные правила для обхода (Direct).
-
-**2. Через профили-подписки (Продвинутый вариант):**
-Если вы раздаете доступ друзьям и не хотите заставлять их ковыряться в настройках, вместо `vless://` ссылки им нужно выдавать ссылку на **Подписку (Subscription URL)**.
-Вы можете разместить готовый файл конфигурации (в формате Sing-box JSON или Clash YAML) на любом простом веб-сервере. В этом файле вы пропишете и данные для подключения к VLESS, и готовые правила маршрутизации (отправляя локальные сайты в `direct`). Когда пользователь вставит эту ссылку в клиент, всё настроится автоматически.
+## 🔄 Шаг 10: Скрипты администрирования
+В директории `scripts/` представлены полезные утилиты для DevOps инженеров:
+- `migrate.sh` — Автоматизирует безопасную миграцию баз данных и конфигураций со старого шлюза на новый с помощью `rsync`.
+- `update.sh` — Безопасно обновляет ядро маршрутизации и контейнеры до актуальных версий с минимальным простоем.

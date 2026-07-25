@@ -16,7 +16,7 @@ services:
 
   # 3X-UI Panel
   3x-ui:
-    image: ghcr.io/mhsanaei/3x-ui:v3.4.1
+    image: ghcr.io/mhsanaei/3x-ui:latest
     container_name: 3x-ui
     volumes:
       - ./3x-ui/xray:/etc/xray
@@ -43,6 +43,9 @@ services:
     volumes:
       - ./awg-node-1/wg0.conf:/config/wg0.conf:ro
       - ./custom-services.d:/custom-services.d:ro
+    tmpfs:
+      - /run
+      - /tmp
     environment:
       - PUID=1000
       - PGID=1000
@@ -66,6 +69,9 @@ services:
     volumes:
       - ./awg-node-2/wg0.conf:/config/wg0.conf:ro
       - ./custom-services.d:/custom-services.d:ro
+    tmpfs:
+      - /run
+      - /tmp
     environment:
       - PUID=1000
       - PGID=1000
